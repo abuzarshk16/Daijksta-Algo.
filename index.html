@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Dijkstra Visualizer — White & Sky Blue Theme</title>
+<style>
+  :root{
+    --bg: #f8fbff;
+    --panel: #ffffff;
+    --accent: #38bdf8;    /* sky-blue */
+    --accent-2: #60a5fa;
+    --muted: #64748b;
+    --text: #0f172a;
+    --glass: rgba(96,165,250,0.08);
+    --success: #10b981;
+  }
+
+  *{box-sizing:border-box}
+  body{
+    margin:0;
+    font-family:Inter, "Segoe UI", Roboto, system-ui, Arial;
+    background: linear-gradient(180deg, #eef7ff 0%, #ffffff 100%);
+    color:var(--text);
+    -webkit-font-smoothing:antialiased;
+  }
+
+  /* Layout */
+  #app{display:flex;height:100vh;gap:18px;padding:18px}
+  #canvas-wrap{flex:2; background:var(--panel); border-radius:12px; box-shadow:0 8px 24px rgba(20,50,100,0.08); position:relative; overflow:hidden; min-width:420px}
+  #panel{width:420px; background:linear-gradient(180deg, rgba(255,255,255,0.9), rgba(248,251,255,0.95)); border-radius:12px; padding:18px; box-shadow:0 8px 24px rgba(20,50,100,0.06); overflow:auto}
+
+  /* Top toolbar in canvas */
+  #topbar{position:absolute; left:14px; top:14px; display:flex; gap:8px; z-index:40}
+  .tool-btn{
+    background:transparent;border:1px solid rgba(15,23,42,0.06); padding:8px 12px;border-radius:10px; cursor:pointer;
+    display:inline-flex;align-items:center;gap:8px;font-weight:600;color:var(--text); transition:all .18s ease;
+    backdrop-filter: blur(6px);
+  }
+  .tool-btn:hover{ transform:translateY(-3px); box-shadow:0 6px 18px rgba(14,165,233,0.08) }
+  .tool-btn.active{
+    box-shadow:0 8px 30px rgba(56,189,248,0.18), 0 0 20px rgba(56,189,248,0.08) inset;
+    border-color: rgba(56,189,248,0.9);
+    background: linear-gradient(90deg, rgba(56,189,248,0.06), rgba(96,165,250,0.02));
+  }
+
+  /* Canvas / svg */
+  #graph{width:100%; height:100%; position:relative; cursor:crosshair; overflow:hidden}
+  svg#svg {position:absolute; inset:0; width:100%; height:100%; z-index:1; pointer-events:none}
+
+  /* Node style */
+  .node{
+    position:absolute; z-index:30; width:44px; height:44px; border-radius:50%;
+    display:flex; align-items:center; justify-content:center; font-weight:700; user-select:none;
+    color:white; background:linear-gradient(180deg,var(--accent),var(--accent-2)); box-shadow:0 6px 18px rgba(96,165,250,0.18);
+    border:3px solid rgba(255,255,255,0.6); transition:transform .15s ease, box-shadow .15s ease;
+  }
+  .node:hover{ transform:scale(1.06) }
+  .node.source{ box-shadow:0 8px 24px rgba(16,185,129,0.16); background:linear-gradient(180deg,#10b981,#059669) }
+  .node.dest{ box-shadow:0 8px 24px rgba(234,88,12,0.12); background:linear-gradient(180deg,#fb7185,#ef4444) }
+  .node.path{ outline:4px solid rgba(56,189,248,0.14); transform:scale(1.08) }
+
+  /* Edge line */
+  .edge-line{ stroke:#94a3b8; stroke-width:3; stroke-linecap:round; opacity:0.95 }
+  .edge-line.highlight{ stroke:var(--accent); stroke-width:4.5; filter:drop-shadow(0 6px 18px rgba(56,189,248,0.12)); }
+
+  /* edge label (weight) */
+  .edge-label{
+    position:absolute; z-index:35; background:var(--panel); color:var(--text); padding:6px 8px; border-radius:999px;
+    font-weight:600; font-size:13px; transform:translate(-50%,-50%); box-shadow:0 6px 20px rgba(15,23,42,0.06); cursor:pointer;
+    transition:transform .12s ease, background .12s ease;
+  }
+  .edge-label:hover{ transform:translate(-50%,-50%) scale(1.06); background:rgba(56,189,248,0.06) }
+
+  /* Info / formula box */
+  .card{background:var(--panel); border-radius:10px; padding:12px; margin-bottom:12px; box-shadow:0 6px 18px rgba(15,23,42,0.04)}
+  .muted{color:var(--muted); font-size:13px}
+
+  /* table */
+  table{width:100%; border-collapse:collapse; font-size:13px}
+  th,td{padding:8px;border-bottom:1px solid rgba(15,23,42,0.06); text-align:left}
+  thead th{font-size:13px; color:var(--muted)}
+
+  /* result */
+  #result{padding:10px;border-radius:8px;background:linear-gradient(90deg, rgba(56,189,248,0.06), rgba(96,165,250,0.03)); font-weight:700; margin-top:8px}
+
+  /* responsive */
+  @media (max-width:900px){
+    #app{flex-direction:column;padding:12px}
+    #panel{width:100%; height:44vh; overflow:auto}
+    #canvas-wrap{height:56vh; min-width:unset}
+    #topbar{left:10px; top:10px}
+  }
+
+  /* small helper animations */
+  .flash{
+    animation:flash .9s ease;
+  }
+  @keyframes flash{
+    0%{transform:scale(1); box-shadow:0 0 0 rgba(56,189,248,0)}
+    40%{transform:scale(1.02); box-shadow:0 14px 40px rgba(56,189,248,0.12)}
+    100%{transform:scale(1); box-shadow:0 0 0 rgba(56,189,248,0)}
+  }
+
+  /* subtle tooltip style for active feedback (floating pop) */
+  .pop{
+    transform-origin:center;
+    animation:popu .22s ease;
+  }
+  @keyframes popu{
+    from{transform:translateY(-4px) scale(.98); opacity:0}
+    to{transform:translateY(0) scale(1); opacity:1}
+  }
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="canvas-wrap">
+    <div id="topbar">
+      <button class="tool-btn active" id="btn-add">Add Node</button>
+      <button class="tool-btn" id="btn-connect">Connect</button>
+      <button class="tool-btn" id="btn-delete">Delete</button>
+      <button class="tool-btn" id="btn-run">Run</button>
+      <button class="tool-btn" id="btn-reset">Reset</button>
+    </div>
+
+    <div id="graph">
+      <svg id="svg"></svg>
+    </div>
+  </div>
+
+  <div id="panel">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div style="font-size:18px;font-weight:700">Dijkstra Visualizer</div>
+          <div class="muted">First node (0) → Last node (n-1) run</div>
+        </div>
+        <div style="text-align:right">
+          <div class="muted">Nodes:</div>
+          <div id="count" style="font-weight:800">0</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:14px;font-weight:700">Relaxation Condition</div>
+      <div class="muted" style="margin-top:8px">new_dist = dist[u] + weight(u, v)</div>
+      <div id="cond" style="margin-top:10px; font-size:13px">No run yet.</div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;gap:8px;align-items:center;justify-content:space-between">
+        <div style="font-weight:700">Step-by-step Table</div>
+        <div class="muted">Updates per iteration</div>
+      </div>
+
+      <div style="margin-top:10px; max-height:46vh; overflow:auto">
+        <table>
+          <thead>
+            <tr><th>Step</th><th>Finalized (S)</th><th>Not-visited</th><th>Distances</th><th>Relaxed Edges</th></tr>
+          </thead>
+          <tbody id="steps-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:700">Result</div>
+      <div id="result" class="muted">No result yet.</div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* --------------------
+   Graph state & DOM
+   -------------------- */
+const graphEl = document.getElementById('graph');
+const svg = document.getElementById('svg');
+const stepsBody = document.getElementById('steps-body');
+const condEl = document.getElementById('cond');
+const resultEl = document.getElementById('result');
+const countEl = document.getElementById('count');
+
+let mode = 'add';                 // 'add' | 'connect' | 'delete'
+let nodes = [];                   // {id, x, y, el}
+let edges = {};                   // edges[a][b] = weight
+let nodeCounter = 0;
+let connectFrom = null;
+
+/* helper to track active button glow */
+const btns = {
+  add: document.getElementById('btn-add'),
+  connect: document.getElementById('btn-connect'),
+  delete: document.getElementById('btn-delete'),
+  run: document.getElementById('btn-run'),
+  reset: document.getElementById('btn-reset')
+};
+function setActive(btnKey){
+  Object.values(btns).forEach(b=>b.classList.remove('active','flash','pop'));
+  btns[btnKey].classList.add('active','pop');
+}
+
+/* assign button handlers */
+btns.add.addEventListener('click', ()=>{ mode='add'; setActive('add'); });
+btns.connect.addEventListener('click', ()=>{ mode='connect'; setActive('connect'); connectFrom=null; });
+btns.delete.addEventListener('click', ()=>{ mode='delete'; setActive('delete'); });
+btns.run.addEventListener('click', ()=>{ setActive('run'); runDijkstraFromZero(); });
+btns.reset.addEventListener('click', ()=>{ setActive('reset'); resetAll(); });
+
+/* click on canvas to add node */
+graphEl.addEventListener('click', (ev)=>{
+  if(mode !== 'add') return;
+  const rect = graphEl.getBoundingClientRect();
+  const x = ev.clientX - rect.left - 22; // center adjustments
+  const y = ev.clientY - rect.top - 22;
+
+  addNode(x,y);
+});
+
+/* create node element + register */
+function addNode(x,y){
+  const id = nodeCounter++;
+  // DOM element
+  const el = document.createElement('div');
+  el.className = 'node';
+  el.innerText = id;
+  el.style.left = `${x}px`;
+  el.style.top = `${y}px`;
+  el.dataset.id = id;
+  graphEl.appendChild(el);
+
+  // click handler for node
+  el.addEventListener('click', (ev)=>{
+    ev.stopPropagation();
+    onNodeClick(id);
+  });
+
+  nodes.push({id,x,y,el});
+  edges[id] = {};
+  refreshCount();
+}
+
+/* node click actions (connect/delete/select) */
+function onNodeClick(id){
+  if(mode === 'connect'){
+    if(connectFrom == null){
+      connectFrom = id;
+      // small feedback
+      const el = nodes.find(n=>n.id===id).el;
+      el.classList.add('flash');
+      setTimeout(()=>el.classList.remove('flash'), 600);
+    } else {
+      if(connectFrom !== id){
+        const w = prompt('Edge weight (positive integer):','1');
+        if(w === null) { connectFrom = null; return; }
+        const weight = Math.max(0, parseInt(w) || 0);
+        edges[connectFrom][id] = weight;
+        edges[id][connectFrom] = weight;
+        drawEdgeSVG(connectFrom, id, weight);
+      }
+      // clear selected
+      const fromEl = nodes.find(n=>n.id===connectFrom)?.el;
+      if(fromEl) fromEl.classList.remove('flash');
+      connectFrom = null;
+    }
+    return;
+  }
+
+  if(mode === 'delete'){
+    deleteNode(id);
+    return;
+  }
+
+  // default: selecting nodes does nothing (we auto-run from 0 to last)
+}
+
+/* draw edge as SVG line + weight label DOM */
+function drawEdgeSVG(a,b,w){
+  const n1 = nodes.find(n=>n.id===a);
+  const n2 = nodes.find(n=>n.id===b);
+  if(!n1 || !n2) return;
+
+  // line
+  const x1 = n1.x + 22, y1 = n1.y + 22;
+  const x2 = n2.x + 22, y2 = n2.y + 22;
+
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+  line.setAttribute('x1', x1);
+  line.setAttribute('y1', y1);
+  line.setAttribute('x2', x2);
+  line.setAttribute('y2', y2);
+  line.setAttribute('class','edge-line');
+  line.dataset.a = a;
+  line.dataset.b = b;
+  svg.appendChild(line);
+
+  // label
+  const label = document.createElement('div');
+  label.className = 'edge-label';
+  label.innerText = w;
+  label.style.left = `${(x1+x2)/2}px`;
+  label.style.top = `${(y1+y2)/2}px`;
+  label.dataset.a = a;
+  label.dataset.b = b;
+  graphEl.appendChild(label);
+
+  // clicking label to edit weight
+  label.addEventListener('click', (ev)=>{
+    ev.stopPropagation();
+    const nw = prompt('Edit weight:', label.innerText);
+    if(nw === null) return;
+    const weight = Math.max(0, parseInt(nw)||0);
+    label.innerText = weight;
+    edges[a][b] = weight;
+    edges[b][a] = weight;
+  });
+}
+
+/* delete node + its edges + DOM */
+function deleteNode(id){
+  // remove DOM node
+  const idx = nodes.findIndex(n=>n.id===id);
+  if(idx === -1) return;
+  nodes[idx].el.remove();
+  nodes.splice(idx,1);
+
+  // remove edges references
+  delete edges[id];
+  for(const k in edges){
+    if(edges[k][id] !== undefined) delete edges[k][id];
+  }
+
+  // remove relevant svg lines and labels
+  // lines
+  const lines = Array.from(svg.querySelectorAll('line'));
+  lines.forEach(l=>{
+    if(l.dataset.a == id || l.dataset.b == id) l.remove();
+  });
+  // labels
+  const labels = Array.from(graphEl.querySelectorAll('.edge-label'));
+  labels.forEach(lbl=>{
+    if(lbl.dataset.a == id || lbl.dataset.b == id) lbl.remove();
+  });
+
+  refreshCount();
+}
+
+/* refresh node count display */
+function refreshCount(){
+  countEl.innerText = nodes.length;
+}
+
+/* clear all */
+function resetAll(){
+  // clear arrays
+  nodes.forEach(n => n.el.remove());
+  nodes = [];
+  edges = {};
+  // remove svg children & labels
+  while(svg.firstChild) svg.removeChild(svg.firstChild);
+  const labels = Array.from(graphEl.querySelectorAll('.edge-label'));
+  labels.forEach(l=>l.remove());
+  nodeCounter = 0;
+  nodeCounter = 0; // ensure fresh ids
+  nodeCounter = 0;
+  nodeCounter = 0;
+  // reset counters / UI
+  nodeCounter = 0;
+  nodeCounter = 0;
+  nodeCounter = 0;
+  clearState();
+  refreshCount();
+  stepsBody.innerHTML = '';
+  condEl.innerText = 'No run yet.';
+  resultEl.innerText = 'No result yet.';
+}
+
+/* clear run state highlights */
+function clearState(){
+  // remove path classes
+  nodes.forEach(n=> n.el.classList.remove('path','source','dest'));
+  // un-highlight lines
+  const lines = Array.from(svg.querySelectorAll('line'));
+  lines.forEach(l => l.classList.remove('highlight'));
+}
+
+/* --------------------
+   Dijkstra Implementation
+   - Run from node 0 to last node (nodeCounter-1)
+   - Build steps for table and show condition live
+   -------------------- */
+function runDijkstraFromZero(){
+  clearState();
+  stepsBody.innerHTML = '';
+  condEl.innerText = 'Running...';
+
+  if(nodes.length === 0){
+    condEl.innerText = 'No nodes to run.';
+    return;
+  }
+  if(nodes.length === 1){
+    condEl.innerText = 'Only one node (0) — trivial path.';
+    resultEl.innerText = 'Path: 0 — Distance: 0';
+    nodes[0].el.classList.add('path');
+    return;
+  }
+
+  // determine source and destination
+  const source = 0;
+  const destination = nodes[nodes.length - 1].id;
+
+  // mark source & destination visually
+  const sourceNode = nodes.find(n=>n.id===source);
+  const destNode = nodes.find(n=>n.id===destination);
+  if(sourceNode) sourceNode.el.classList.add('source');
+  if(destNode) destNode.el.classList.add('dest');
+
+  // prepare dist, prev, visited
+  const dist = {};
+  const prev = {};
+  const visited = {};
+  nodes.forEach(n => { dist[n.id] = Infinity; prev[n.id] = null; visited[n.id] = false; });
+  dist[source] = 0;
+
+  // helper to snapshot distances string
+  function distancesSnapshot(){
+    // show distances for all nodes by id order
+    let arr = nodes.map(n => `${n.id}:${(dist[n.id]===Infinity ? '∞' : dist[n.id])}`);
+    return arr.join(', ');
+  }
+
+  // main loop
+  let step = 0;
+  while(true){
+    // pick unvisited node with smallest dist
+    let u = null;
+    let min = Infinity;
+    for(const n of nodes){
+      if(!visited[n.id] && dist[n.id] < min){
+        min = dist[n.id];
+        u = n.id;
+      }
+    }
+
+    if(u === null) break; // all unreachable or done
+    visited[u] = true;
+    step++;
+
+    // prepare row data
+    const finalized = Object.keys(visited).filter(k=>visited[k]).sort((a,b)=>a-b);
+    const nonVisited = nodes.map(n=>n.id).filter(k=>!visited[k]).sort((a,b)=>a-b);
+    const distances = distancesSnapshot();
+    let relaxedEdges = [];
+
+    // relaxation for neighbors
+    if(edges[u]){
+      for(const vStr in edges[u]){
+        const v = parseInt(vStr);
+        const w = edges[u][v];
+        const oldDist = dist[v];
+        const newDist = (dist[u] === Infinity) ? Infinity : dist[u] + w;
+
+        // update condition area (show per attempted relaxation)
+        condEl.innerHTML = `<div><b>Step ${step} — Relaxing:</b> from <span style="color:var(--accent)">u=${u}</span> to v=${v} with weight=${w}<br>
+                            Calculated new_dist = dist[${u}](${dist[u]===Infinity?'∞':dist[u]}) + ${w} = ${newDist}</div>`;
+
+        if(newDist < dist[v]){
+          dist[v] = newDist;
+          prev[v] = u;
+          relaxedEdges.push(`${u}→${v}=${newDist}`);
+        } else {
+          // record attempted non-change (optional)
+          relaxedEdges.push(`${u}→${v}=no`);
+        }
+      }
+    }
+
+    // add to table
+    const tr = document.createElement('tr');
+    const tdStep = document.createElement('td'); tdStep.innerText = step;
+    const tdFinal = document.createElement('td'); tdFinal.innerText = finalized.join(', ');
+    const tdNon = document.createElement('td'); tdNon.innerText = nonVisited.join(', ');
+    const tdDist = document.createElement('td'); tdDist.innerText = distances;
+    const tdRelax = document.createElement('td'); tdRelax.innerText = relaxedEdges.join('; ');
+    tr.appendChild(tdStep); tr.appendChild(tdFinal); tr.appendChild(tdNon); tr.appendChild(tdDist); tr.appendChild(tdRelax);
+    stepsBody.appendChild(tr);
+  }
+
+  // after loop, build path
+  const path = [];
+  let cur = destination;
+  while(cur !== null){
+    path.push(cur);
+    cur = prev[cur];
+  }
+  path.reverse();
+
+  // display result
+  const total = dist[destination];
+  resultEl.innerText = (total === Infinity) ? `Destination ${destination} unreachable from 0` : `Path: ${path.join(' → ')} — Distance: ${total}`;
+
+  // highlight path nodes & lines
+  highlightPath(path);
+}
+
+/* highlight path: nodes + edges */
+function highlightPath(pathArr){
+  if(!Array.isArray(pathArr) || pathArr.length === 0) return;
+
+  // highlight nodes
+  pathArr.forEach(id=>{
+    const n = nodes.find(x=>x.id===id);
+    if(n) n.el.classList.add('path');
+  });
+
+  // highlight lines where consecutive nodes are connected
+  const lines = Array.from(svg.querySelectorAll('line'));
+  lines.forEach(line => {
+    const a = parseInt(line.dataset.a);
+    const b = parseInt(line.dataset.b);
+    // if line is between consecutive nodes in path, highlight
+    for(let i=0;i<pathArr.length-1;i++){
+      if( (pathArr[i] === a && pathArr[i+1] === b) || (pathArr[i] === b && pathArr[i+1] === a) ){
+        line.classList.add('highlight');
+      }
+    }
+  });
+}
+
+/* When edges added, we drew SVG line + label — but user may add multiple edges; ensure no duplicates:
+   We'll draw lines on each connect; for simplicity we won't try to detect duplicate visuals here. */
+
+/* On window resize, reposition svg size (svg is absolute sized, so coords are absolute) - no special action needed */
+
+</script>
+</body>
+</html>
